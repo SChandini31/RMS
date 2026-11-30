@@ -351,7 +351,9 @@ router.get("/", authMiddleware, async (req, res) => {
 
     // DIRECTORATE: Can view all users except super_admin accounts
     else if (hasRole(req.user.role, "directorate")) {
-      query = { $nin: ["super_admin"] };
+      query = { 
+        role: { $nin: ["super_admin"] }
+      };
     }
 
     // OTHER ROLES: No access
