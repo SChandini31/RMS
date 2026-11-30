@@ -349,9 +349,9 @@ router.get("/", authMiddleware, async (req, res) => {
       };
     }
 
-    // DIRECTORATE: Can view all users
+    // DIRECTORATE: Can view all users except super_admin accounts
     else if (hasRole(req.user.role, "directorate")) {
-      query = {};
+      query = { role: { $nin: ["super_admin"] } };
     }
 
     // OTHER ROLES: No access
@@ -482,6 +482,12 @@ router.get("/:id", authMiddleware, async (req, res) => {
     // ========================================================
 
     if (hasRole(req.user.role, "directorate")) {
+      if (hasRole(targetUser.role, "super_admin")) {
+        return res.status(404).json({
+          message: "User not found",
+        });
+      }
+
       return res.json(targetUser);
     }
 
