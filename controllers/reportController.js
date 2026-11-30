@@ -109,6 +109,10 @@ const commonColumns = [
     key: "publication_type",
   },
   {
+    header: "Paid / Free",
+    key: "publication_fee",
+  },
+  {
     header: "Title",
     key: "title",
   },
@@ -786,6 +790,9 @@ const createCommonRow = (
         .publication_type ||
       "",
 
+    publication_fee:
+      publication.publication_fee ||
+      "",
     title:
       publication.title ||
       "",
@@ -825,18 +832,18 @@ const createCommonRow = (
     createdAt:
       publication.createdAt
         ? new Date(
-            publication.createdAt
-          )
+          publication.createdAt
+        )
         : "",
 
     finalStatus:
       publication.finalStatus ===
-      "approved"
+        "approved"
         ? "Approved"
         : publication.finalStatus ===
           "rejected"
-        ? "Rejected"
-        : "Pending",
+          ? "Rejected"
+          : "Pending",
   };
 };
 
@@ -858,7 +865,7 @@ const createTypeRow = (
 
   const columns =
     typeColumns[
-      publicationType
+    publicationType
     ] || [];
 
   columns.forEach(
@@ -930,7 +937,7 @@ const getExcelColumnLetter = (
     number =
       Math.floor(
         (number - 1) /
-          26
+        26
       );
   }
 
@@ -950,9 +957,9 @@ const buildWorksheet = (
   const worksheet =
     workbook.addWorksheet(
       SHEET_NAMES[
-        publicationType
+      publicationType
       ] ||
-        publicationType
+      publicationType
     );
 
   // ----------------------------------------------------------
@@ -1092,10 +1099,10 @@ const buildWorksheet = (
       );
 
     worksheet.autoFilter =
-      {
-        from: "A1",
-        to: `${lastColumn}1`,
-      };
+    {
+      from: "A1",
+      to: `${lastColumn}1`,
+    };
   }
 
   // ----------------------------------------------------------
@@ -1340,12 +1347,32 @@ const getPublicationMetrics = async (
       // Only publications from admin's department.
       // ------------------------------------------------------
 
-      case "admin":
+      case "admin": {
 
-        matchFilter.department =
-          user.department;
+        // Get faculty members belonging to this admin's department
+        const departmentFacultyIds = await User.find({
+          department: user.department,
+          role: "faculty"
+        }).distinct("_id");
+
+        // Include publications where:
+        // 1. The publication's main department matches
+        // OR
+        // 2. At least one linked author belongs to this department
+
+        matchFilter.$or = [
+          {
+            department: user.department
+          },
+          {
+            "authors.user_id": {
+              $in: departmentFacultyIds
+            }
+          }
+        ];
 
         break;
+      }
 
 
       // ------------------------------------------------------
@@ -1437,12 +1464,12 @@ const getPublicationMetrics = async (
         (type) => ({
           label:
             DISPLAY_NAMES[
-              type
+            type
             ] || type,
 
           value:
             metricMap[
-              type
+            type
             ] || 0,
 
           publication_type:
@@ -1569,24 +1596,21 @@ const exportPublicationsToExcel =
       // ------------------------------------------------------
       // EXCEL PERMISSION
       //
-      // ONLY super_admin and directorate
+      // super_admin -> Institution-wide
+      // directorate -> Institution-wide
+      // admin       -> Own department only
       // ------------------------------------------------------
 
-      const canDownloadExcel =
-        [
-          "super_admin",
-          "directorate",
-        ].includes(
-          activeRole
-        );
+      const canDownloadExcel = [
+        "super_admin",
+        "directorate",
+        "admin",
+      ].includes(activeRole);
 
-      if (
-        !canDownloadExcel
-      ) {
+      if (!canDownloadExcel) {
         return res.status(403).json({
           success: false,
-          message:
-            "You are not authorized to download Excel reports",
+          message: "You are not authorized to download Excel reports",
         });
       }
 
@@ -1674,15 +1698,34 @@ const exportPublicationsToExcel =
       }
 
       // ------------------------------------------------------
-      // BUILD MONGO QUERY
+      // BUILD ROLE-BASED MONGO QUERY
       // ------------------------------------------------------
 
       const query = {
-        ...buildDateFilter(
-          from,
-          to
-        ),
+        ...buildDateFilter(from, to),
       };
+
+      // Admin can download only publications
+      // belonging to their own department.
+      if (activeRole === "admin") {
+
+        const departmentFacultyIds = await User.find({
+          department: user.department,
+          role: "faculty"
+        }).distinct("_id");
+
+        query.$or = [
+          {
+            department: user.department
+          },
+          {
+            "authors.user_id": {
+              $in: departmentFacultyIds
+            }
+          }
+        ];
+
+      }
 
       // ------------------------------------------------------
       // TYPE FILTER

@@ -43,6 +43,20 @@ const publicationSchema = new mongoose.Schema(
       required: true,
       enum: publicationTypeValues
     },
+    
+    // =========================================================
+    // PUBLICATION FEE
+    // =========================================================
+
+    publication_fee: {
+      type: String,
+      required: [true, 'Please select whether the publication is Paid or Free'],
+      enum: {
+        values: ['Paid', 'Free'],
+        message: 'Publication fee must be either Paid or Free'
+      },
+      trim: true
+    },
 
     // =========================================================
     // COMMON TITLE

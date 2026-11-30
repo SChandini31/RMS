@@ -22,6 +22,7 @@ const createPublication = async (req, res) => {
       department,
       faculty,
       publication_type,
+      publication_fee,
       title,
       abstract,
       upload,
@@ -142,6 +143,8 @@ console.log("UPLOADED BY:", uploadedBy);
       faculty: faculty || null,
 
       publication_type,
+
+      publication_fee,
 
       title,
 
@@ -516,6 +519,7 @@ const updatePublication = async (req, res) => {
       department,
       faculty,
       publication_type,
+      publication_fee,
       title,
       authors,
       abstract,
@@ -573,7 +577,10 @@ const updatePublication = async (req, res) => {
         publication_type;
 
     }
-
+    
+    if (publication_fee !== undefined) {
+      existingPublication.publication_fee = publication_fee;
+    }
 
     if (title !== undefined) {
 

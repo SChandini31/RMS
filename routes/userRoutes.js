@@ -298,264 +298,208 @@ router.post(
 // READ ALL USERS
 //
 // super_admin -> all users
-// admin       -> users from their department
+// admin       -> users from their department,
+//                excluding super_admin accounts
+// directorate  -> all users
 //
 // Pagination:
 // GET /api/users?page=1&limit=10
 // ============================================================
 
-router.get(
-  "/",
-  authMiddleware,
-  async (req, res) => {
-    try {
-      // ========================================================
-      // PAGINATION
-      // ========================================================
+router.get("/", authMiddleware, async (req, res) => {
+  try {
+    // ========================================================
+    // PAGINATION
+    // ========================================================
 
-      let page =
-        parseInt(req.query.page, 10) || 1;
+    let page = parseInt(req.query.page, 10) || 1;
+    let limit = parseInt(req.query.limit, 10) || 10;
 
-      let limit =
-        parseInt(req.query.limit, 10) || 10;
+    if (page < 1) page = 1;
+    if (limit < 1) limit = 10;
+    if (limit > 100) limit = 100;
 
-      if (page < 1) {
-        page = 1;
-      }
+    const skip = (page - 1) * limit;
 
-      if (limit < 1) {
-        limit = 10;
-      }
+    // ========================================================
+    // BUILD ROLE-BASED QUERY
+    // ========================================================
 
-      if (limit > 100) {
-        limit = 100;
-      }
+    let query = {};
 
-      const skip = (page - 1) * limit;
+    // SUPER ADMIN: Can see all users
+    if (hasRole(req.user.role, "super_admin")) {
+      query = {};
+    }
 
-      // ========================================================
-      // SUPER ADMIN
-      // ========================================================
+    // ADMIN: Can see only users in their department,
+    // excluding super_admin accounts
+    else if (hasRole(req.user.role, "admin")) {
+      const currentAdmin = await User.findById(req.user.id);
 
-      if (hasRole(req.user.role, "super_admin")) {
-        const totalUsers =
-          await User.countDocuments({});
-
-        const users =
-          await User.find({})
-            .select("-password")
-            .sort({
-              createdAt: -1,
-            })
-            .skip(skip)
-            .limit(limit);
-
-        const totalPages =
-          Math.ceil(totalUsers / limit);
-
-        return res.json({
-          success: true,
-
-          count: users.length,
-
-          users,
-
-          pagination: {
-            currentPage: page,
-            pageSize: limit,
-            totalItems: totalUsers,
-            totalPages,
-
-            hasNextPage:
-              page < totalPages,
-
-            hasPreviousPage:
-              page > 1,
-          },
+      if (!currentAdmin) {
+        return res.status(404).json({
+          message: "Admin user not found",
         });
       }
 
-      // ========================================================
-      // ADMIN
-      // ========================================================
+      query = {
+        department: currentAdmin.department,
+        role: { $nin: ["super_admin"] },
+      };
+    }
 
-      if (hasRole(req.user.role, "admin")) {
-        const currentAdmin =
-          await User.findById(req.user.id);
+    // DIRECTORATE: Can view all users
+    else if (hasRole(req.user.role, "directorate")) {
+      query = {};
+    }
 
-        if (!currentAdmin) {
-          return res.status(404).json({
-            message: "Admin user not found",
-          });
-        }
-
-        const query = {
-          department:
-            currentAdmin.department,
-        };
-
-        const totalUsers =
-          await User.countDocuments(query);
-
-        const users =
-          await User.find(query)
-            .select("-password")
-            .sort({
-              createdAt: -1,
-            })
-            .skip(skip)
-            .limit(limit);
-
-        const totalPages =
-          Math.ceil(totalUsers / limit);
-
-        return res.json({
-          success: true,
-
-          count: users.length,
-
-          users,
-
-          pagination: {
-            currentPage: page,
-            pageSize: limit,
-            totalItems: totalUsers,
-            totalPages,
-
-            hasNextPage:
-              page < totalPages,
-
-            hasPreviousPage:
-              page > 1,
-          },
-        });
-      }
-
-      // ========================================================
-      // OTHER ROLES
-      // ========================================================
-
+    // OTHER ROLES: No access
+    else {
       return res.status(403).json({
         message: "Access denied",
       });
-    } catch (err) {
-      console.error(
-        "GET USERS ERROR:",
-        err
-      );
-
-      return res.status(500).json({
-        error: err.message,
-      });
     }
+
+    // ========================================================
+    // COUNT USERS
+    // ========================================================
+
+    const totalUsers = await User.countDocuments(query);
+
+    // ========================================================
+    // FETCH USERS
+    // ========================================================
+
+    const users = await User.find(query)
+      .select("-password")
+      .sort({ createdAt: -1 })
+      .skip(skip)
+      .limit(limit);
+
+    const totalPages = Math.ceil(totalUsers / limit);
+
+    // ========================================================
+    // RESPONSE
+    // ========================================================
+
+    return res.json({
+      success: true,
+      count: users.length,
+      users,
+      pagination: {
+        currentPage: page,
+        pageSize: limit,
+        totalItems: totalUsers,
+        totalPages,
+        hasNextPage: page < totalPages,
+        hasPreviousPage: page > 1,
+      },
+    });
+  } catch (err) {
+    console.error("GET USERS ERROR:", err);
+
+    return res.status(500).json({
+      error: err.message,
+    });
   }
-);
+});
 
 // ============================================================
 // READ ONE USER
 //
-// super_admin -> any user
-// admin       -> users from same department
+// super_admin -> can view any user
+// admin       -> can view users from same department,
+//                but cannot view super_admin accounts
+// directorate  -> can view any user
 // ============================================================
 
-router.get(
-  "/:id",
-  authMiddleware,
-  async (req, res) => {
-    try {
-      // ========================================================
-      // VALIDATE ID
-      // ========================================================
+router.get("/:id", authMiddleware, async (req, res) => {
+  try {
+    // ========================================================
+    // VALIDATE ID
+    // ========================================================
 
-      if (
-        !mongoose.Types.ObjectId.isValid(
-          req.params.id
-        )
-      ) {
-        return res.status(400).json({
-          message: "Invalid user ID",
-        });
-      }
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(400).json({
+        message: "Invalid user ID",
+      });
+    }
 
-      // ========================================================
-      // FIND USER
-      // ========================================================
+    // ========================================================
+    // FIND USER
+    // ========================================================
 
-      const targetUser =
-        await User.findById(
-          req.params.id
-        ).select("-password");
+    const targetUser = await User.findById(req.params.id)
+      .select("-password");
 
-      if (!targetUser) {
+    if (!targetUser) {
+      return res.status(404).json({
+        message: "User not found",
+      });
+    }
+
+    // ========================================================
+    // SUPER ADMIN
+    // ========================================================
+
+    if (hasRole(req.user.role, "super_admin")) {
+      return res.json(targetUser);
+    }
+
+    // ========================================================
+    // ADMIN
+    // ========================================================
+
+    if (hasRole(req.user.role, "admin")) {
+      // Hide super_admin accounts from admins
+      if (hasRole(targetUser.role, "super_admin")) {
         return res.status(404).json({
           message: "User not found",
         });
       }
 
-      // ========================================================
-      // SUPER ADMIN
-      // ========================================================
+      const currentAdmin = await User.findById(req.user.id);
 
-      if (
-        hasRole(
-          req.user.role,
-          "super_admin"
-        )
-      ) {
-        return res.json(targetUser);
+      if (!currentAdmin) {
+        return res.status(404).json({
+          message: "Admin user not found",
+        });
       }
 
-      // ========================================================
-      // ADMIN
-      // ========================================================
-
-      if (
-        hasRole(
-          req.user.role,
-          "admin"
-        )
-      ) {
-        const currentAdmin =
-          await User.findById(req.user.id);
-
-        if (!currentAdmin) {
-          return res.status(404).json({
-            message: "Admin user not found",
-          });
-        }
-
-        if (
-          currentAdmin.department !==
-          targetUser.department
-        ) {
-          return res.status(403).json({
-            message:
-              "Access denied for this department",
-          });
-        }
-
-        return res.json(targetUser);
+      // Admin can access only users in their department
+      if (currentAdmin.department !== targetUser.department) {
+        return res.status(403).json({
+          message: "Access denied for this department",
+        });
       }
 
-      // ========================================================
-      // OTHER ROLES
-      // ========================================================
-
-      return res.status(403).json({
-        message: "Access denied",
-      });
-    } catch (err) {
-      console.error(
-        "GET USER ERROR:",
-        err
-      );
-
-      return res.status(500).json({
-        error: err.message,
-      });
+      return res.json(targetUser);
     }
+
+    // ========================================================
+    // DIRECTORATE
+    // ========================================================
+
+    if (hasRole(req.user.role, "directorate")) {
+      return res.json(targetUser);
+    }
+
+    // ========================================================
+    // OTHER ROLES
+    // ========================================================
+
+    return res.status(403).json({
+      message: "Access denied",
+    });
+  } catch (err) {
+    console.error("GET USER ERROR:", err);
+
+    return res.status(500).json({
+      error: err.message,
+    });
   }
-);
+});
 
 // ============================================================
 // UPDATE USER

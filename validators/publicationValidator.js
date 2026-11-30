@@ -170,17 +170,21 @@ const validateTypeDetails = (
 // CREATE PUBLICATION VALIDATOR
 // ============================================================
 
-const validateCreatePublication = (
-  req,
-  res,
-  next
-) => {
+const validateCreatePublication = (req, res, next) => {
+  const { publication_fee } = req.body;
 
-  // Creation-specific validation is handled by the update validator's
-  // shared field checks below; keep this middleware as a valid callback.
+  if (!['Paid', 'Free'].includes(publication_fee)) {
+    return res.status(400).json({
+      success: false,
+      message: 'Validation failed',
+      errors: {
+        publication_fee: 'Please select Paid or Free'
+      }
+    });
+  }
+
   next();
 };
-
 // ============================================================
 // UPDATE PUBLICATION VALIDATOR
 // ============================================================
@@ -248,7 +252,8 @@ const validateUpdatePublication = (
     title,
     authors,
     type_details,
-    keywords
+    keywords,
+    publication_fee
   } = req.body;
 
   const errors = {};
@@ -394,6 +399,17 @@ const validateUpdatePublication = (
 
   }
 
+  // ==========================================================
+// PUBLICATION FEE
+// ==========================================================
+
+if (
+  publication_fee !== undefined &&
+  !['Paid', 'Free'].includes(publication_fee)
+) {
+  errors.publication_fee =
+    'Publication fee must be Paid or Free';
+}
 
   // ==========================================================
   // RETURN VALIDATION ERRORS
